@@ -3,6 +3,19 @@
   "version": "0.1.0",
   "private": true,
   "description": "Start, ask and stop Gungi engines that speak the Universal Gungi Interface (UGI)",
+  "keywords": [
+    "gungi",
+    "ugi",
+    "engine",
+    "board-game",
+    "protocol"
+  ],
+  "homepage": "https://github.com/open-gungi/ugi-ts#readme",
+  "bugs": "https://github.com/open-gungi/ugi-ts/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/open-gungi/ugi-ts.git"
+  },
   "license": "MIT",
   "author": "chessai",
   "type": "module",

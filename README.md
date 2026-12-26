@@ -1,8 +1,9 @@
 # ugi-client
 
 A TypeScript library for programs that use a Gungi engine: a website, a desktop app, a match runner. It
-starts the engine, asks it for moves, and stops it, over the Universal Gungi Interface (UGI), a protocol
-like UCI. It does not know the rules of Gungi; it asks the engine.
+starts the engine, asks it for moves, and stops it, over the
+[Universal Gungi Interface](https://github.com/open-gungi/ugi) (UGI), a protocol like UCI. It does not know the
+rules of Gungi; it asks the engine.
 
 **This is a 0.1 draft.** It speaks version 0.1 of the protocol, which is a draft too, and both may still
 change in ways that break programs. The package is not published yet, and its name may change.
@@ -13,7 +14,8 @@ change in ways that break programs. The package is not published yet, and its na
 
 ## Adding it
 
-As long as the package is not published, build it from a copy of this repository:
+As long as the package is not published, build it from a copy of its
+[repository](https://github.com/open-gungi/ugi-ts):
 
 ```sh
 npm ci
@@ -63,38 +65,62 @@ try {
 | `connectWebSocket(socket, options)` | a server. The socket may still be connecting. |
 | `connect({ readable, writable }, options)` | at the other end of two byte streams. |
 
-**Using it.** The params and results are those of the [protocol](spec/ugi.md), whose types the package exports.
+**Using it.** The params and results are those of the [protocol](https://github.com/open-gungi/ugi/blob/main/ugi.md), whose types the package exports.
 
 | | |
 |---|---|
 | `session.info` | What the engine says about itself: its name, rules, limits, features and options. |
 | `session.ping()`, `session.setOptions(options)`, `session.legalMoves(rules, position)` | Ask, and give a promise of the answer. |
 | `session.search(params)` | Gives a `Search` at once. `search.result` is a promise, and `search.progress` can be looped over with `for await`. `search.stop()`, `search.stop({ discard: true })` and `search.ponderHit(clock)` go to the engine. |
-| `session.close()` | Tells the engine to quit, and kills it if it has not ended two seconds later. Gives its exit code if it is a program, or `null` if it had to be killed. With a worker or a port, whose end cannot be seen, it always takes the two seconds. `await using` does the same. |
+| `search.use(async (search) => { ... })` | Gives the search to a function, and stops it when the function has ended. |
+| `session.close()` | Tells the engine to quit, and kills it if it has not ended two seconds later. Gives the exit code of a program, or the name of the signal that ended it, such as `"SIGSEGV"`, or `null` if it had to be killed. With a worker or a port, whose end cannot be seen, it always takes the two seconds. |
 | `parseMove`, `formatMove`, `parseBoard`, `formatBoard` | Between the text of moves and boards, and values. |
 
-**Time limits.** Everything that asks takes `{ timeoutMs }`. `search` also takes `{ signal }`, an
-`AbortSignal`. When the time is up or the signal comes, the call fails and the engine is told to stop the
-search.
+**Letting go of a search.** A program that leaves the loop over the progress, by `break` or by an error of its
+own, does not end the search. It goes on until it reaches its limits, and an engine runs one at a time: the next
+search fails as `busy`. `use` stops it, however the function is left:
+
+```js
+const enough = await session.search(params).use(async (search) => {
+  for await (const progress of search.progress) if (isEnough(progress)) return progress;
+});
+```
+
+`await using search = session.search(params)` does the same at the end of its block, and
+`await using session = await start(command)` closes a session. Node knows `await using` from version 24 on; for
+Node 22 and for browsers a compiler has to translate it, as TypeScript does.
+
+**Progress** that the program does not take waits, up to 256 messages and 16 MiB for each search. Then the oldest
+are left out.
+
+**Time limits.** Everything that asks takes `{ timeoutMs }`, which counts from the call. `search` also takes
+`{ signal }`, an `AbortSignal`. When the time is up or the signal comes, the call fails at once, and the engine
+is told to stop the search.
 
 **Failures.** There are two kinds:
 
 - An `EngineError` is the engine's own answer to one call, such as `illegalMove`, with its `kind`, `code`,
   `message` and `data`. The session goes on.
 - A `SessionError` says that there is no answer, and why, in its `reason`. After `broken` (the engine does not
-  keep to the protocol), `ended` (it ended by itself; see `exitCode`) and `closed`, the session is over, and
-  every later call fails in the same way. After `timeout` and `tooLong` (requests end at 1 MiB) it goes on.
+  keep to the protocol), `ended` (it ended by itself; see `exitCode` and `signal`) and `closed`, the session is
+  over, and every later call fails in the same way. After `timeout` and `tooLong` (requests end at 1 MiB) it
+  goes on.
 
 Params that the protocol does not allow, such as `{ timeMs: 12.5 }`, fail with a `TypeError`. They are not sent,
 and the session goes on.
+
+An error that `onStderr` throws is an uncaught exception, which ends the program unless it listens for
+`uncaughtException`. If it does, the reading and the session go on.
 
 One breach of the protocol goes unnoticed: an engine that writes `3.0` for an integer. After `JSON.parse` that
 is the same as `3`.
 
 **Closing.** Node does not end while an engine runs, so do not forget to close the session. If the program
-loses the session object, its engine is ended when the object is collected as garbage.
+loses the session object, its engine is ended when the object is collected as garbage. Programs that the engine
+has started are its own affair: they are not ended with it.
 
-**On Windows,** `.bat` and `.cmd` files are no programs. Start `cmd.exe` with the arguments `/c` and the file.
+**On Windows,** `.bat` and `.cmd` files are refused, with the code `EINVAL`: a shell would run them, and read the
+arguments in its own way. Start the program that such a file starts, for example `python` with the script.
 
 ## Working on it
 
@@ -114,10 +140,10 @@ edited here.
 
 | | |
 |---|---|
-| Linux, x86-64, Node 22, 24 and 26 | All tests. |
-| Linux on ARM, macOS, Windows | Nothing yet. The library has no code of its own for them. On Windows, Node quotes the arguments and ends the engine with `TerminateProcess`. |
-| Browsers | Nothing yet. The core is compiled without the types of Node, and a test shows that it imports nothing. The connection for workers is tested with the `MessageChannel` of Node, that for WebSockets with an imitation of one. |
+| Linux on x86-64, with Node 22, 24 and 26 | All tests, with every change. |
+| macOS on ARM and Windows on x86-64, with Node 22 and 26 | The same, but on Windows without the tests of signals. |
+| Browsers | Nothing yet. The core is compiled without the types of Node, and a test shows that it imports nothing. The connection for workers is tested with the `MessageChannel` of Node, that for WebSockets with an imitation of one, and by hand with the `WebSocket` of Node and a real server. |
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](https://github.com/open-gungi/ugi-ts/blob/main/LICENSE)

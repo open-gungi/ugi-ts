@@ -65,6 +65,21 @@ test("the core has nothing of Node, and the package no dependencies", async () =
   assert.equal(JSON.parse(await read("package.json")).dependencies, undefined);
 });
 
+test("package.json says where the package comes from, and the links of the README work anywhere", async () => {
+  const { repository, homepage, bugs, keywords } = JSON.parse(await read("package.json"));
+  const address = "https://github.com/open-gungi/ugi-ts";
+  assert.deepEqual(repository, { type: "git", url: `git+${address}.git` });
+  assert.deepEqual([homepage, bugs], [`${address}#readme`, `${address}/issues`]);
+  assert.ok(keywords.includes("gungi"));
+
+  const links = [...(await read("README.md")).matchAll(/\]\(([^)]*)\)/g)].map(([, link]) => link ?? "");
+  assert.ok(links.length > 0);
+  assert.deepEqual(
+    links.filter((link) => !link.startsWith("https://")),
+    [],
+  );
+});
+
 test("the example in the README runs, in a program with strict types", async () => {
   const [, example = ""] = /```ts\n(.*?)```/s.exec(await read("README.md")) ?? [];
   const folder = await mkdtemp(join(ROOT, "build", "readme-"));
