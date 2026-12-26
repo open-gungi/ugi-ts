@@ -4,7 +4,6 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   EngineError,
-  type LegalMovesParams,
   type Progress,
   type Search,
   type SearchParams,
@@ -12,6 +11,7 @@ import {
   SessionError,
   type SetOptionsParams,
 } from "ugi-client";
+import type { LegalMovesParams } from "../dist/generated/types.js";
 import { type Message, PortEngine, type ScriptedEngine, SocketEngine, StreamEngine } from "./engines.js";
 import { readSpec } from "./schema.js";
 import { until, within } from "./time.js";

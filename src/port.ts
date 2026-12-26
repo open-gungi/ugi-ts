@@ -29,7 +29,9 @@ class WorkerConnection implements Connection {
     const worker = this.#worker;
     worker.addEventListener("message", ({ data }) => receiver.message(data));
     worker.addEventListener("messageerror", () => receiver.broken("no message"));
-    worker.addEventListener("error", ({ message }) => receiver.ended(`the worker failed: ${message}`));
+    worker.addEventListener("error", ({ message }) =>
+      receiver.ended(`the worker failed: ${message ?? "it does not say why"}`),
+    );
     worker.addEventListener("close", () => receiver.ended("the engine closed its port"));
     worker.start?.();
   }

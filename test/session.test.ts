@@ -1,6 +1,7 @@
 // What the scenarios leave open.
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
+import process from "node:process";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { setFlagsFromString } from "node:v8";
@@ -106,6 +107,7 @@ test("aborting a search stops it with discard, and what still comes for it is dr
   const pong = session.ping();
   engine.write({ jsonrpc: "2.0", id: (await engine.read()).id, result: {} });
   await pong;
+  assert.deepEqual(await takeAll(search.progress), []);
 });
 
 test("a search is not sent if its signal is aborted already", async () => {
@@ -117,17 +119,38 @@ test("a search is not sent if its signal is aborted already", async () => {
   assert.equal(engine.unread, 0);
 });
 
-test("a signal has no hold on a search that has ended", async () => {
+test("neither a signal nor a time limit has a hold on a search that has ended", async () => {
+  const timers = (): number =>
+    process.getActiveResourcesInfo().filter((resource) => resource === "Timeout").length;
   const engine = new StreamEngine();
   const session = await engine.ready();
   const abort = new AbortController();
-  const search = session.search(params, { signal: abort.signal, timeoutMs: 100 });
+  const before = timers();
+  const search = session.search(params, { signal: abort.signal, timeoutMs: 60_000 });
+  assert.equal(timers(), before + 1);
   engine.write({ jsonrpc: "2.0", id: (await engine.read()).id, result: { move: "done" } });
   await search.result;
+  assert.equal(timers(), before);
   assert.equal(getEventListeners(abort.signal, "abort").length, 0);
   abort.abort();
-  await sleep(150);
+  await sleep(50);
   assert.equal(engine.unread, 0);
+});
+
+test("a search that fails while nobody looks does not end the program", async () => {
+  const unhandled: unknown[] = [];
+  const note = (error: unknown): void => {
+    unhandled.push(error);
+  };
+  process.on("unhandledRejection", note);
+  const engine = new StreamEngine();
+  const session = await engine.ready();
+  session.search(params).stop();
+  engine.end();
+  await assert.rejects(session.ping(), failsAs("ended"));
+  await sleep(50);
+  process.off("unhandledRejection", note);
+  assert.deepEqual(unhandled, []);
 });
 
 test("a very long time limit is no short one", async () => {
@@ -167,6 +190,15 @@ test("a field that is undefined is left out", async () => {
   assert.deepEqual((await engine.read()).params, params);
   search.stop({ discard: undefined });
   assert.deepEqual(Object.keys((await engine.read()).params as object), ["search"]);
+});
+
+test("nothing follows an initialize that is not answered, not even quit", async () => {
+  const engine = new StreamEngine();
+  await assert.rejects(engine.connect({ timeoutMs: 20 }), failsAs("timeout"));
+  await within(5000, "the end of the input", engine.inputClosed);
+  assert.equal((await engine.read()).method, "initialize");
+  assert.equal(engine.unread, 0);
+  engine.end();
 });
 
 test("the engine is told who asks", async () => {
@@ -299,6 +331,16 @@ test("a socket that cannot connect is an engine that has ended", async () => {
   const opened = connectWebSocket(socket);
   socket.close();
   await assert.rejects(opened, failsAs("ended"));
+});
+
+test("a socket that is closed already is an engine that has ended", async () => {
+  const socket = new FakeSocket(
+    () => undefined,
+    () => undefined,
+  );
+  socket.close();
+  await sleep(10);
+  await assert.rejects(within(5000, "the end", connectWebSocket(socket)), failsAs("ended"));
 });
 
 test("a frame that is no text ends the session", async () => {

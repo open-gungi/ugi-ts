@@ -79,7 +79,7 @@ function all(...checks: readonly Check[]): Check {
 
 function list(item: Check, min = 0, max = Number.POSITIVE_INFINITY): Check {
   return (value) => {
-    if (!Array.isArray(value)) return " is not a list";
+    if (!Array.isArray(value)) return " is not an array";
     if (value.length < min || value.length > max) return ` has ${value.length} entries`;
     for (const [index, entry] of value.entries()) {
       const problem = item(entry);
@@ -127,8 +127,8 @@ function record(names: RegExp, field: Check): Check {
 
 const boolean = is("a boolean", (value) => typeof value === "boolean");
 const number = is("a number", Number.isFinite);
-const text = is("a text", (value) => typeof value === "string");
-const name = is("a text with something in it", (value) => typeof value === "string" && value !== "");
+const text = is("a string", (value) => typeof value === "string");
+const name = is("a string that is not empty", (value) => typeof value === "string" && value !== "");
 const move = is("a move", (value) => typeof value === "string" && parseMove(value) !== null);
 const id = is("an id", (value) => typeof value === "string" || Number.isSafeInteger(value));
 const count = integer(0);
@@ -190,7 +190,7 @@ const defaults = new Map([
   ["choice", text],
 ]);
 const optionValue = is(
-  "a boolean, a number or a text",
+  "a boolean, a number or a string",
   (value) => ["boolean", "string"].includes(typeof value) || Number.isFinite(value),
 );
 const option = all(

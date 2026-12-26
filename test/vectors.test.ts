@@ -5,9 +5,7 @@ import {
   EngineError,
   formatBoard,
   formatMove,
-  type LegalMovesParams,
   type ParsedMove,
-  type PonderHitParams,
   type Progress,
   parseBoard,
   parseMove,
@@ -15,8 +13,8 @@ import {
   SessionError,
   type SetOptionsParams,
   type Squares,
-  type StopParams,
 } from "ugi-client";
+import type { LegalMovesParams, PonderHitParams, StopParams } from "../dist/generated/types.js";
 import { StreamEngine } from "./engines.js";
 import { readSpec } from "./schema.js";
 import { within } from "./time.js";

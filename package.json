@@ -27,6 +27,7 @@
   },
   "scripts": {
     "build": "tsc -b src/node",
+    "prepack": "npm run build",
     "test": "tsc -b && node --test \"build/*.test.js\"",
     "typecheck": "tsc -b",
     "generate": "node scripts/generate.mjs",

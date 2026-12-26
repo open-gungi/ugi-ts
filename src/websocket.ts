@@ -23,6 +23,7 @@ export interface WebSocketEvent {
 }
 
 const CONNECTING = 0;
+const CLOSED = 3;
 
 class WebSocketConnection implements Connection {
   readonly #socket: WebSocketLike;
@@ -51,6 +52,7 @@ class WebSocketConnection implements Connection {
     socket.addEventListener("close", ({ code }) => {
       receiver.ended(`the socket was closed with code ${code}`);
     });
+    if (socket.readyState === CLOSED) receiver.ended("the socket is closed");
   }
 
   send(message: object): void {

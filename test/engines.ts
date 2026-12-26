@@ -109,9 +109,6 @@ export class StreamEngine extends ScriptedEngine {
       close: () => {
         this.closeInput();
       },
-      abort: () => {
-        this.closeInput();
-      },
     });
   }
 

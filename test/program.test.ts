@@ -33,7 +33,7 @@ async function startEngine(
 
 // So that a test that fails leaves no engine behind either.
 afterEach(async () => {
-  await Promise.all(sessions.splice(0).map((session) => session.close()));
+  await Promise.all(sessions.splice(0).map((session) => within(5000, "close()", session.close())));
 });
 
 function pidOf(session: Session): number {
@@ -154,6 +154,12 @@ test("P10: an engine that ends right after the result", LIMITS, async () => {
     for (;;) await session.ping();
   };
   await assert.rejects(pings(), failsAs("ended", 0));
+});
+
+test("an engine whose last words come when it has ended already", LIMITS, async () => {
+  const session = await startEngine("heir");
+  assert.equal((await session.search(params).result).move, "M*e1");
+  assert.equal(await session.close(), 0);
 });
 
 test("P11: an engine that reads nothing at all", LIMITS, async () => {

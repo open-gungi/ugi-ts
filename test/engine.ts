@@ -60,10 +60,23 @@ function search({ id, params }: Request): void {
     answer(id, RESULT, () => process.exit(0));
     return;
   }
+  if (behaviour === "heir") {
+    leaveAnswer({ jsonrpc: "2.0", id, result: RESULT });
+    return;
+  }
   const count = behaviour === "flood" ? 20_000 : 3;
   for (let nodes = 1; nodes <= count; nodes++) progress(id, nodes);
   if (params?.limits?.infinite) endless = id;
   else answer(id, RESULT);
+}
+
+/** Ends, and leaves it to another program to write the answer to the same output afterwards. */
+function leaveAnswer(message: object): void {
+  const code = 'process.on("disconnect", () => console.log(process.argv[1])); process.send("ready")';
+  const heir = spawn(process.execPath, ["-e", code, JSON.stringify(message)], {
+    stdio: ["ignore", "inherit", "inherit", "ipc"],
+  });
+  heir.once("message", () => process.exit(0));
 }
 
 function stop({ id, params }: Request): void {

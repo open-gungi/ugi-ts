@@ -76,9 +76,9 @@ export async function start(
   { cwd, env, onStderr, ...options }: StartOptions = {},
 ): Promise<Session> {
   const engine = spawn(command, args, { cwd, env, shell: false, stdio: "pipe", windowsHide: true });
+  await once(engine, "spawn");
   engine.stderr.setEncoding("utf8");
   if (onStderr) engine.stderr.on("data", onStderr);
   else engine.stderr.resume();
-  await once(engine, "spawn");
   return await openSession(new ProgramConnection(engine), options);
 }

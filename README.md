@@ -7,7 +7,7 @@ like UCI. It does not know the rules of Gungi; it asks the engine.
 **This is a 0.1 draft.** It speaks version 0.1 of the protocol, which is a draft too, and both may still
 change in ways that break programs. The package is not published yet, and its name may change.
 
-- For Node 22 and later, and for browsers. ES modules only, with types.
+- For Node 22 and later, and for browsers since 2024. ES modules only, with types.
 - No dependencies.
 - Engines that are programs, web workers, servers with a WebSocket, or anything with two byte streams.
 
@@ -110,7 +110,7 @@ edited here.
 
 | | |
 |---|---|
-| Linux, x86-64, Node 22 and 24 | All tests. |
+| Linux, x86-64, Node 22, 24 and 26 | All tests. |
 | Linux on ARM, macOS, Windows | Nothing yet. The library has no code of its own for them. On Windows, Node quotes the arguments and ends the engine with `TerminateProcess`. |
 | Browsers | Nothing yet. The core is compiled without the types of Node, and a test shows that it imports nothing. The connection for workers is tested with the `MessageChannel` of Node, that for WebSockets with an imitation of one. |
 
