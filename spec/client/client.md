@@ -27,7 +27,7 @@ Each has a number, and each scenario names those it tests.
 
 1. **Handshake.** `initialize` is the first message, with the versions the library speaks. Nothing else is sent before its answer. An error in answer to it is passed on, and ends the session. If the engine picks a version that was not offered, that is a broken engine (rule 9).
 2. **Order and ids.** Every method, `connect` and `close` too, returns at once, has sent its message by then or put it in line to be sent, and gives something to wait for; messages go out in the order of the calls. Every request has an id that this session has not used. Answers are matched by id and may come in any order, also to calls from several threads.
-3. **What is sent** fits `ugi.schema.json`. A field without a value is left out, never `null`. Integers have no decimal point. What the program gave arrives as it was given, and nothing is added, no defaults either.
+3. **What is sent** fits `ugi.schema.json`. A field without a value is left out, never `null`. Integers have no decimal point. What the program gave arrives as it was given, and nothing is added, no defaults either. Params that do not fit are a mistake of the program: the call fails as `invalid` before anything is sent, in the way in which the language reports such mistakes, and the session goes on. What the types already make impossible needs no check.
 4. **Two kinds of failure.** An `error` from the engine fails that call alone, with its `kind`, `code`, `message` and `data`; the session goes on. When the session ends, every open call fails with a session error that says why (`broken`, `ended`, `closed`), and so does every later call, at once.
 5. **Progress** reaches the program in the order it was sent, and only while its search is open. None is added after the result; what came before it can still be taken.
 6. **A slow program.** If the program does not take progress as fast as it comes, the library leaves some out, but never the newest, and never holds up answers for it. It leaves none out while fewer than 64 wait, and never keeps more than 1,000.
@@ -36,7 +36,7 @@ Each has a number, and each scenario names those it tests.
 9. **A broken engine** ends the session as `broken`: a line that is no JSON or no UTF-8, a message longer than 1 MiB, a response with neither or both of `result` and `error`, a result, an error or a progress that does not fit the schema, an id or a progress without an open request. An id fits only if it is the same value of the same type: `"2"` is not `2`. The error quotes the start of what was read.
 10. **Reading.** Messages may arrive in pieces, or many at once. `\r\n` and empty lines are fine. A message of exactly 1 MiB, counted in bytes without the end of its line, is read.
 11. **Time limits.** Each call takes an optional time limit. When it passes, the call fails with `timeout`, and a search is stopped with `discard`. A late answer or progress for it is dropped, and the session goes on. A time limit on the handshake ends the session.
-12. **Closing.** `close()` sends `quit`, closes the engine's input, waits up to two seconds for the program to end, and then kills it. The same goes for a session that ends as `broken`. Open calls fail as `closed`. It may be called twice. A program that forgets to call it leaves no engine behind when the session object goes away, as far as the language allows.
+12. **Closing.** `close()` sends `quit`, behind everything that was called before it, closes the engine's input at once (without `quit` while `initialize` has no answer), waits up to two seconds for the program to end, and then kills it. Where the end cannot be seen, as with a web worker, it waits the whole two seconds. The same goes for a session that ends as `broken`. Open calls fail as `closed`. It may be called twice. A program that forgets to call it leaves no engine behind when the session object goes away, as far as the language allows.
 13. **Programs.** The engine is started from a list of arguments, never through a shell. Its standard error is read all the time, and given to the program if it wants it. An engine that writes a lot while the library writes a lot must not lead to a standstill, and writing to an engine that is gone must not end the program (`SIGPIPE`). What an engine wrote before it ended is still read. If the engine ends by itself, that is `ended`, with its exit code.
 14. **Too long to send.** A request that would be longer than 1 MiB, in bytes, fails before anything is sent, and the session goes on.
 15. **Cancelling.** Where the language has a way to give up waiting (`AbortSignal`, cancelling a task, dropping a future), giving up a search stops it with `discard`.
@@ -59,7 +59,7 @@ Each has a number, and each scenario names those it tests.
 | `{"writeMany": n, "of": name}` | Sends n messages of `progress` with `stats.nodes` from 1 to n. |
 | `{"result": name, "is": {...}}` | The call has ended, or ends in time, with this result. Every field given here is there, with this value; fields that the types do not have (`later`, `x-…`) are not looked at. |
 | `{"error": name, "is": {...}}` | The same with an error from the engine: `kind`, `code`, `message`, and `data` without `kind`. |
-| `{"fails": name, "why": reason}` | The same with a failure of the library: `broken`, `ended`, `closed`, `timeout` or `tooLong`. |
+| `{"fails": name, "why": reason}` | The same with a failure of the library: `broken`, `ended`, `closed`, `timeout`, `tooLong` or `invalid`. |
 | `{"progress": name, "nodes": [...]}` | The progress that the program has taken for that search has, or has in time, exactly these `stats.nodes`, in this order; messages without `stats` do not count. With `"last": n` only: the newest is n, and the order is rising. The test takes progress all the time, from the call on. |
 | `{"open": name}` | The call has not ended. The test looks for 50 ms. |
 | `{"silent": true}` | The library has sent nothing more. The test looks for 50 ms. |
@@ -102,7 +102,8 @@ Each library has a small engine of its own for its tests, in its own language, s
 | P11 | reads nothing at all while the program sends 200 requests of 10 KiB | `close()` returns within five seconds |
 | P12 | two of them at once, both well behaved | closing the first ends it with code 0 while the second goes on |
 | P13 | has ended, unnoticed so far | the next call fails, and the program goes on |
-| P14 | behaves well | the session object goes away without `close()`; the process ends (where the language allows) |
+| P14 | ignores `quit`, but ends with code 0 when its input is closed | `close()` gives 0: the engine was not killed |
+| P15 | behaves well | the session object goes away without `close()`; the process ends (where the language allows) |
 
 ### 3.4 The library itself
 

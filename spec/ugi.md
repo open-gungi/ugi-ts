@@ -61,7 +61,7 @@ Messages follow [JSON-RPC 2.0](https://www.jsonrpc.org/specification), so librar
 
 Responses may come in another order than the requests. A client MUST match them by `id`.
 
-**Numbers and missing fields.** Integers are written without a decimal point or exponent, and lie between -(2^53 - 1) and 2^53 - 1, so that every language can hold them. That goes for an integer `id` too. A field that has no value is left out; `null` is allowed only where this text names it.
+**Numbers and missing fields.** Integers are written without a decimal point or exponent, and lie between -(2^53 - 1) and 2^53 - 1, so that every language can hold them. That goes for an integer `id` too, and for the `default`, `min` and `max` of an option of type `integer`. (A JSON Schema takes `3.0` for an integer; this text does not.) A field that has no value is left out; `null` is allowed only where this text names it.
 
 **Unknown fields.** An engine MUST answer a request that has a field it does not know with the error `invalidParams`, and name the field in `data.field`. A spelling mistake must not go unnoticed. A client MUST ignore fields it does not know in what an engine sends, so that engines can say more. A field whose name begins with `x-` is a private extension: whoever does not know it ignores it, in both directions. There is one exception: in `initialize`, an engine ignores fields that it does not know, because the client cannot know yet which version it speaks.
 
@@ -85,7 +85,7 @@ An engine MUST go on reading while it searches, and answer `ping` and `stop` wit
 
 ### 4.1 `initialize`
 
-The first request of a session, sent once. Until it is answered the client sends nothing else, and an engine answers any other request with `notInitialized`. The engine MAY take its time here, for example to load a network.
+The first request of a session, sent once. Until it is answered the client sends nothing else, and an engine answers any other request with `notInitialized`. A client that gives up before that sends no `quit`; it closes the engine's input. The engine MAY take its time here, for example to load a network.
 
 | Param | |
 |---|---|
