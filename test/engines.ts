@@ -86,6 +86,9 @@ export class StreamEngine extends ScriptedEngine {
   /** The lines from the library, as they came. */
   readonly lines: string[] = [];
   #output: ReadableStreamDefaultController<Uint8Array> | undefined;
+  /** What the library writes waits for this. */
+  #reading: Promise<void> = Promise.resolve();
+  #readOn: () => void = () => undefined;
 
   constructor() {
     super();
@@ -100,7 +103,8 @@ export class StreamEngine extends ScriptedEngine {
     const decoder = new TextDecoder("utf-8", { fatal: true });
     let rest = "";
     this.writable = new WritableStream({
-      write: (bytes) => {
+      write: async (bytes) => {
+        await this.#reading;
         const lines = (rest + decoder.decode(bytes, { stream: true })).split("\n");
         rest = lines.pop() ?? "";
         this.lines.push(...lines);
@@ -126,6 +130,16 @@ export class StreamEngine extends ScriptedEngine {
 
   write(message: unknown): void {
     this.writeText(`${JSON.stringify(message)}\n`);
+  }
+
+  stopReading(): void {
+    this.#reading = new Promise((resolve) => {
+      this.#readOn = resolve;
+    });
+  }
+
+  readOn(): void {
+    this.#readOn();
   }
 
   end(): void {

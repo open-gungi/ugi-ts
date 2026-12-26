@@ -45,6 +45,8 @@ interface Step {
   readonly last?: number;
   readonly open?: string;
   readonly silent?: true;
+  readonly engineStopsReading?: true;
+  readonly engineReadsOn?: true;
   readonly engineEnds?: true;
   readonly inputClosed?: true;
 }
@@ -243,6 +245,10 @@ class Play {
       engine.writeText(lines.join(""));
     } else if (step.writeHex) {
       engine.writeBytes(Buffer.from(step.writeHex, "hex"));
+    } else if (step.engineStopsReading) {
+      engine.stopReading();
+    } else if (step.engineReadsOn) {
+      engine.readOn();
     } else if (step.writeText) {
       engine.writeText(unfold(step.writeText) as string);
     } else {
@@ -318,15 +324,23 @@ const transports = [
   {
     name: "a socket",
     Engine: SocketEngine,
-    plays: (scenario: Scenario) => !uses(scenario, "pieces", "writeAll", "writeText", "writeHex"),
+    plays: (scenario: Scenario) =>
+      !uses(scenario, "pieces", "writeAll", "writeText", "writeHex", "engineStopsReading"),
   },
   {
     name: "a port",
     Engine: PortEngine,
     plays: (scenario: Scenario) =>
       !(
-        uses(scenario, "pieces", "writeAll", "writeText", "writeHex", "writeLong") ||
-        scenario.steps.some(({ why }) => why === "tooLong")
+        uses(
+          scenario,
+          "pieces",
+          "writeAll",
+          "writeText",
+          "writeHex",
+          "writeLong",
+          "engineStopsReading",
+        ) || scenario.steps.some(({ why }) => why === "tooLong")
       ),
   },
 ];

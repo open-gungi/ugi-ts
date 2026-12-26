@@ -1,0 +1,5 @@
+version: 0.1, draft of 2026-12-26
+sha256: 0f4e1c94af11c186e8156c1856c496dc4f5975b9c4e350986fbb4673202518fe
+
+This folder is a copy from the repository of the Universal Gungi Interface (UGI). Do not change
+anything here: change it there, and copy it again with tools/copy_spec.py of that repository.

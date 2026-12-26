@@ -1,6 +1,6 @@
 # Universal Gungi Interface (UGI)
 
-**Version 0.1, draft of 2026-12-25.** Everything here may still change. The words MUST, SHOULD and MAY are used as in RFC 2119.
+**Version 0.1, draft of 2026-12-26.** Everything here may still change. The words MUST, SHOULD and MAY are used as in RFC 2119.
 
 UGI lets any program that shows or runs Gungi games (the *client*: a website, a desktop app, a match runner) use any Gungi engine (the *engine*). The engine is asked one kind of question: what would you play here? The client keeps the game, the clocks and the result.
 
@@ -12,6 +12,9 @@ The parts that go with this text:
 | `ugi.types.schema.json` | The same params, results and errors in a form that code generators can read, made from the first by `tools/make_types.py`. Types for each language are generated from it. What is around them (`id`, `method`, `x-` fields, leaving out absent fields but writing `"winner": null` for a draw) is written by hand. |
 | `examples/` | Complete sessions: `session.jsonl` is the one below, `methods.jsonl` uses every method. |
 | `conformance/cases.json` | Positions with their complete lists of legal moves, for engines to test themselves. |
+| `client/` | What a client library does, and the tests that all of them share: `client/client.md`. |
+
+This text and all these parts are under the MIT license, Copyright (c) 2026 chessai.
 
 ## 1. A session
 
@@ -429,4 +432,3 @@ gungi.js and ligungi write positions and moves in their own ways. UGI's squares,
 1. **The name.** "UGI" is already used for a general protocol for board games and for one for the game Gyges.
 2. **Who keeps the list of rulesets,** and whether ligungi and gungi.js agree with their columns in section 5.2.
 3. **Blind drafts,** in which nobody sees the other's pieces, cannot be asked for in 0.1.
-4. **The licence** of this text, the schema and the cases.

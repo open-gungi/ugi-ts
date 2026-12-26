@@ -36,7 +36,7 @@ Each has a number, and each scenario names those it tests.
 9. **A broken engine** ends the session as `broken`: a line that is no JSON or no UTF-8, a message longer than 1 MiB, a response with neither or both of `result` and `error`, a result, an error or a progress that does not fit the schema, an id or a progress without an open request. An id fits only if it is the same value of the same type: `"2"` is not `2`. The error quotes the start of what was read.
 10. **Reading.** Messages may arrive in pieces, or many at once. `\r\n` and empty lines are fine. A message of exactly 1 MiB, counted in bytes without the end of its line, is read.
 11. **Time limits.** Each call takes an optional time limit. When it passes, the call fails with `timeout`, and a search is stopped with `discard`. A late answer or progress for it is dropped, and the session goes on. A time limit on the handshake ends the session.
-12. **Closing.** `close()` sends `quit`, behind everything that was called before it, closes the engine's input at once (without `quit` while `initialize` has no answer; after an answer that is an error or does not fit, both are allowed), waits up to two seconds for the program to end, and then kills it. Where the end cannot be seen, as with a web worker or a message port, it waits the whole two seconds. The same goes for a session that ends as `broken`. Open calls fail as `closed`. It may be called twice. A program that forgets to call it leaves no engine behind when the session object goes away, as far as the language allows.
+12. **Closing.** `close()` sends `quit`, behind everything that was called before it, closes the engine's input at once (without `quit` while `initialize` has no answer; after an answer that is an error or does not fit, both are allowed), waits up to two seconds for the program to end, and then kills it. The two seconds count from the call of `close()`, not from when `quit` was written: an engine that never reads is ended too, and what still waits for it is dropped. Where the end cannot be seen, as with a web worker or a message port, it waits the whole two seconds. The same goes for a session that ends as `broken`. Open calls fail as `closed`. It may be called twice. A program that forgets to call it leaves no engine behind when the session object goes away, as far as the language allows.
 13. **Programs.** The engine is started from a list of arguments, never through a shell. Its standard error is read all the time, and given to the program if it wants it. An engine that writes a lot while the library writes a lot must not lead to a standstill, and writing to an engine that is gone must not end the program (`SIGPIPE`). What an engine wrote before it ended is still read. If the engine ends by itself, that is `ended`, with its exit code.
 14. **Too long to send.** A request that would be longer than 1 MiB, in bytes, fails before anything is sent, and the session goes on.
 15. **Cancelling.** Where the language has a way to give up waiting (`AbortSignal`, cancelling a task, dropping a future), giving up a search stops it with `discard`.
@@ -63,12 +63,14 @@ Each has a number, and each scenario names those it tests.
 | `{"progress": name, "nodes": [...]}` | The progress that the program has taken for that search has, or has in time, exactly these `stats.nodes`, in this order; messages without `stats` do not count. With `"last": n` only: the newest is n, and the order is rising. The test takes progress all the time, from the call on. |
 | `{"open": name}` | The call has not ended. The test looks for 50 ms. |
 | `{"silent": true}` | The library has sent nothing more. The test looks for 50 ms. |
+| `{"engineStopsReading": true}` | From now on the engine takes nothing from its input. The stream to it has room for less than 1,000,000 bytes, or for none: what is more cannot be written and has to wait, as with a full pipe. |
+| `{"engineReadsOn": true}` | It takes its input again, from where it stopped. |
 | `{"engineEnds": true}` | The engine closes its output. |
 | `{"inputClosed": true}` | The library has closed the engine's input, or does within five seconds. |
 
-`{"$repeat": ["a", 1000]}` in place of a text is that text repeated so often. 
+`{"$repeat": ["a", 1000]}` in place of a text is that text repeated so often.
 
-`tools/check_client_tests.py` plays all of them against a small client, and against the same client with one fault at a time: each is found.
+In the repository of the protocol, `tools/check_client_tests.py` plays all of them against a small client, and against the same client with one fault at a time: each is found.
 
 ### 3.2 Vectors
 
@@ -104,10 +106,12 @@ Each library has a small engine of its own for its tests, in its own language, s
 | P13 | has ended, unnoticed so far | the next call fails, and the program goes on |
 | P14 | ignores `quit`, but ends with code 0 when its input is closed | `close()` gives 0: the engine was not killed |
 | P15 | behaves well | the session object goes away without `close()`; the process ends (where the language allows) |
+| P16 | answers `initialize`, reads nothing for 300 ms, and then reads to the end of its input and answers nothing; it ends with code 0 if that was 200 `search` with `seed` from 1 to 200 in this order, then `quit`, and nothing else, and with code 1 if not | the program sends these 200 searches at once, each with a `game` of 10 KiB, gives none of them up, and calls `close()` right behind the last; `close()` gives 0 |
+| P17 | answers `initialize`, never reads again and does not end by itself | the program sends searches as in P16 and calls `close()`; it gives nothing, not before 1.9 seconds and within five; the process is gone, and all searches have failed as `closed` |
 
 ### 3.4 The library itself
 
 - The generated types are what the generator makes of the vendored schema today. A test makes them again and compares.
-- The files taken from the protocol (`spec/`) are unchanged: a test compares them with `spec/SHA256SUMS`.
+- `spec/`, the copy of the protocol, is whole and unchanged: a test compares every file with `spec/SHA256SUMS`, and finds none that is not named there. `spec/SOURCE` says which version it is.
 - Format, linter and type checker are clean, with their strict settings.
 - The example in the README is run as a test.

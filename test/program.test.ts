@@ -1,4 +1,4 @@
-// The tests P1 to P15 of spec/client/client.md, with an engine that is a real program.
+// The tests P1 to P17 of spec/client/client.md, with an engine that is a real program.
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -203,6 +203,33 @@ test("P15: a session that the program has forgotten", LIMITS, async () => {
     collect();
     return !isRunning(pid);
   });
+});
+
+/** Starts 200 searches, each with a message of more than 10 KiB. All have to fail as closed. */
+function searchMuch(session: Session): Promise<unknown> {
+  const game = "a".repeat(10 * 1024);
+  const searches = Array.from({ length: 200 }, (_, at) =>
+    session.search({ ...params, game, seed: at + 1 }),
+  );
+  return Promise.all(searches.map((search) => assert.rejects(search.result, failsAs("closed"))));
+}
+
+test("P16: `quit` overtakes nothing that waits to be written", LIMITS, async () => {
+  const session = await startEngine("late-reader");
+  const failures = searchMuch(session);
+  assert.equal(await session.close(), 0);
+  await failures;
+});
+
+test("P17: an engine that never reads again", LIMITS, async () => {
+  const session = await startEngine("deaf");
+  const failures = searchMuch(session);
+  const begin = performance.now();
+  assert.equal(await session.close(), null);
+  const time = performance.now() - begin;
+  assert.ok(time >= 1900 && time <= 5000, `after ${time} ms`);
+  assert.equal(isRunning(pidOf(session)), false);
+  await failures;
 });
 
 test("an engine whose own child holds its pipes open", LIMITS, async () => {

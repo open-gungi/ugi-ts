@@ -8,7 +8,11 @@ import { createInterface } from "node:readline";
 interface Request {
   readonly id?: number;
   readonly method: string;
-  readonly params?: { readonly limits?: { readonly infinite?: true }; readonly search?: number };
+  readonly params?: {
+    readonly seed?: number;
+    readonly limits?: { readonly infinite?: true };
+    readonly search?: number;
+  };
 }
 
 const [behaviour = "good", ...rest] = process.argv.slice(2);
@@ -16,6 +20,7 @@ const KIB = 1024;
 const RESULT = { move: "M*e1", lines: [{ moves: ["M*e1"], score: { cp: 0 } }], stats: { nodes: 3 } };
 const NOISE = { jsonrpc: "2.0", method: "x-noise", params: { noise: "a".repeat(64 * KIB) } };
 
+const late: Request[] = [];
 let endless: number | undefined;
 let author = "chessai";
 
@@ -43,6 +48,10 @@ function initialize(id: number | undefined): void {
   if (behaviour === "nonsense") process.stdout.write("Hello, human!\n");
   if (behaviour === "short-lived") process.exit(0);
   if (behaviour === "deaf") input.pause();
+  if (behaviour === "late-reader") {
+    input.pause();
+    setTimeout(() => input.resume(), 300);
+  }
   if (behaviour === "slow-reader") {
     input.pause();
     for (let count = 0; count < 16; count++) write(NOISE);
@@ -93,6 +102,7 @@ function stop({ id, params }: Request): void {
 function take(request: Request): void {
   const { id, method } = request;
   if (method === "initialize") initialize(id);
+  else if (behaviour === "late-reader") late.push(request);
   else if (method === "search") search(request);
   else if (method === "stop") stop(request);
   else if (method === "quit") quit();
@@ -103,7 +113,17 @@ function quit(): void {
   if (behaviour !== "ignores-quit") end();
 }
 
+/** Was that 200 searches in their order, then `quit`, and nothing else? */
+function isAll(requests: Request[]): boolean {
+  const last = requests.pop();
+  const inOrder = requests.every(
+    ({ method, params }, at) => method === "search" && params?.seed === at + 1,
+  );
+  return requests.length === 200 && inOrder && last?.method === "quit";
+}
+
 function end(): void {
+  if (behaviour === "late-reader") process.exit(isAll(late) ? 0 : 1);
   if (!["stubborn", "nonsense", "deaf"].includes(behaviour)) process.exit(0);
 }
 

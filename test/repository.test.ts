@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
@@ -17,13 +17,20 @@ function read(name: string): Promise<string> {
 }
 
 test("the files of the protocol are unchanged", async () => {
+  const spec = join(ROOT, "spec");
   const lines = (await read("spec/SHA256SUMS")).trimEnd().split("\n");
-  assert.ok(lines.length > 0);
+  const listed = [join(spec, "SHA256SUMS")];
   for (const line of lines) {
     const [expected, name = ""] = line.split("  ");
-    const bytes = await readFile(join(ROOT, "spec", name));
+    listed.push(join(spec, name));
+    const bytes = await readFile(join(spec, name));
     assert.equal(createHash("sha256").update(bytes).digest("hex"), expected, name);
   }
+  const entries = await readdir(spec, { recursive: true, withFileTypes: true });
+  const files = entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name));
+  assert.deepEqual(files.sort(), listed.sort());
 });
 
 test("the generated types are what the generator makes today", async () => {
