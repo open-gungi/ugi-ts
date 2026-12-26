@@ -75,6 +75,8 @@ function leaveAnswer(message: object): void {
   const code = 'process.on("disconnect", () => console.log(process.argv[1])); process.send("ready")';
   const heir = spawn(process.execPath, ["-e", code, JSON.stringify(message)], {
     stdio: ["ignore", "inherit", "inherit", "ipc"],
+    detached: true, // Or else Node ends it together with this program on Windows.
+    windowsHide: true,
   });
   heir.once("message", () => process.exit(0));
 }
