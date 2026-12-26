@@ -1,16 +1,20 @@
-// The tests P1 to P17 of spec/client/client.md, with an engine that is a real program.
+// The tests P1 to P20 of spec/client/client.md, with an engine that is a real program.
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import process from "node:process";
 import { afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { type Session, SessionError } from "ugi-client";
+import { EngineError, type Exit, type Progress, type Session, SessionError } from "ugi-client";
 import { type StartOptions, start } from "ugi-client/node";
 import { until, within } from "./time.js";
 
+const run = promisify(execFile);
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const ENGINE = fileURLToPath(new URL("engine.js", import.meta.url));
 const LIMITS = { timeout: 10_000 };
 
@@ -49,21 +53,25 @@ function isRunning(pid: number): boolean {
   }
 }
 
-function failsAs(reason: string, exitCode: number | null = null): (error: unknown) => boolean {
+function failsAs(reason: string, exit: Exit = null): (error: unknown) => boolean {
   return (error) => {
     assert.ok(error instanceof SessionError, String(error));
-    assert.deepEqual([error.reason, error.exitCode], [reason, exitCode]);
+    assert.deepEqual([error.reason, error.exitCode ?? error.signal], [reason, exit]);
     return true;
   };
+}
+
+async function numbersOf(progress: AsyncIterable<Progress>): Promise<unknown[]> {
+  const nodes: unknown[] = [];
+  for await (const { stats } of progress) nodes.push(stats?.nodes);
+  return nodes;
 }
 
 test("P1: an engine that behaves well", LIMITS, async () => {
   const session = await startEngine("good");
   const pid = pidOf(session);
   const first = session.search(params);
-  const nodes: number[] = [];
-  for await (const { stats } of first.progress) nodes.push(stats?.nodes ?? 0);
-  assert.deepEqual(nodes, [1, 2, 3]);
+  assert.deepEqual(await numbersOf(first.progress), [1, 2, 3]);
   assert.equal((await first.result).move, "M*e1");
 
   const second = session.search({ rules, position, limits: { infinite: true } });
@@ -232,13 +240,106 @@ test("P17: an engine that never reads again", LIMITS, async () => {
   await failures;
 });
 
-test("an engine whose own child holds its pipes open", LIMITS, async () => {
+/** Starts an engine whose child holds its pipes, and ends that child in the end. */
+async function withParent(body: (session: Session) => Promise<void>): Promise<void> {
   const session = await startEngine("parent");
   const child = Number(session.info.engine.author);
   try {
-    assert.equal(await within(5000, "close()", session.close()), 0);
+    await body(session);
   } finally {
-    process.kill(child);
+    if (isRunning(child)) process.kill(child);
+  }
+}
+
+test("P18: an engine that crashes while its child holds its pipes", LIMITS, () =>
+  withParent(async (session) => {
+    const begin = performance.now();
+    const search = session.search(params);
+    await assert.rejects(search.result, failsAs("ended", 3));
+    const time = performance.now() - begin;
+    assert.ok(time < 2000, `after ${time} ms`);
+    assert.deepEqual(await numbersOf(search.progress), [1]);
+  }),
+);
+
+test("closing an engine whose child holds its pipes", LIMITS, () =>
+  withParent(async (session) => {
+    assert.equal(await within(5000, "close()", session.close()), 0);
+  }),
+);
+
+const POSIX = { ...LIMITS, skip: process.platform === "win32" && "Windows has no such thing" };
+
+test("P19: an engine that a signal ends", POSIX, async () => {
+  const session = await startEngine("suicidal");
+  await assert.rejects(session.search(params).result, failsAs("ended", "SIGKILL"));
+  assert.equal(await session.close(), "SIGKILL");
+});
+
+test("an engine that closes only its output, and has to be killed", POSIX, async () => {
+  const session = await startEngine("mute");
+  await assert.rejects(session.search(params).result, failsAs("ended", null));
+  assert.equal(await session.close(), null);
+  assert.equal(isRunning(pidOf(session)), false);
+});
+
+const infinite = { rules, position, limits: { infinite: true } };
+
+function isBusy(error: unknown): boolean {
+  return error instanceof EngineError && error.kind === "busy";
+}
+
+test("P20: a search that the program lets go of", LIMITS, async () => {
+  const session = await startEngine("good");
+  const first = (progress: AsyncIterable<Progress>): Promise<unknown> =>
+    progress[Symbol.asyncIterator]().next();
+
+  await session.search(infinite).use(({ progress }) => first(progress));
+  assert.equal((await session.search(params).result).move, "M*e1");
+
+  const own = new RangeError("the program's own");
+  const failing = session.search(infinite).use(async ({ progress }) => {
+    await first(progress);
+    throw own;
+  });
+  await assert.rejects(failing, own);
+  assert.equal((await session.search(params).result).move, "M*e1");
+
+  {
+    await using search = session.search(infinite);
+    await first(search.progress);
+  }
+  assert.equal((await session.search(params).result).move, "M*e1");
+
+  await first(session.search(infinite).progress);
+  await assert.rejects(session.search(params).result, isBusy);
+});
+
+test("a function for standard error that throws", LIMITS, async () => {
+  // The error is an uncaught exception. A program that notes these and goes on loses nothing.
+  const program = `
+    import { start } from "ugi-client/node";
+    let errors = 0;
+    let length = 0;
+    process.on("uncaughtException", (error) => { errors += error.message === "own"; });
+    const onStderr = (text) => { length += text.length; throw new Error("own"); };
+    const args = [${JSON.stringify(ENGINE)}, "noisy"];
+    const session = await start(process.execPath, args, { onStderr, timeoutMs: 8000 });
+    await session.ping();
+    const code = await session.close();
+    console.log(JSON.stringify([code, length, errors > 0]));`;
+  const { stdout } = await run(process.execPath, ["--input-type=module", "-e", program], {
+    cwd: ROOT,
+    timeout: 9000,
+  });
+  assert.deepEqual(JSON.parse(stdout), [0, 5 * 1024 * 1024 + 1, true]);
+});
+
+const WINDOWS = { ...LIMITS, skip: process.platform !== "win32" && "only Windows has batch files" };
+
+test("batch files are refused, because a shell would run them", WINDOWS, async () => {
+  for (const name of ["engine.bat", "engine.CMD", "engine.bat.", "engine.cmd "]) {
+    await assert.rejects(start(name), { code: "EINVAL" }, name);
   }
 });
 

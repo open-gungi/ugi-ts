@@ -1,7 +1,7 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 import * as check from "./check.js";
-import type { Connection, Receiver } from "./connection.js";
-import { EngineError, SessionError } from "./errors.js";
+import type { Connection, Receiver, Source } from "./connection.js";
+import { EngineError, type Exit, SessionError } from "./errors.js";
 import type {
   ClientInfo,
   Clock,
@@ -79,7 +79,7 @@ class Core implements Receiver {
   #lastId = 0;
   #greeted = false;
   #over: SessionError | undefined;
-  #gone: Promise<number | null> = Promise.resolve(null);
+  #gone: Promise<Exit> = Promise.resolve(null);
 
   constructor(connection: Connection) {
     this.#connection = connection;
@@ -125,8 +125,11 @@ class Core implements Receiver {
       signal?.throwIfAborted();
       const problem = check.params[method](params);
       if (problem !== undefined) throw new TypeError(`${method}: params${problem}`);
+      const message = { jsonrpc: "2.0", id, method, params };
+      const flaw = check.flawOf(message);
+      if (flaw !== undefined) throw new TypeError(`${method}: params with ${flaw}`);
       this.#calls.set(id, call);
-      this.#connection.send({ jsonrpc: "2.0", id, method, params });
+      this.#connection.send(message);
       signal?.addEventListener("abort", abort, { once: true });
       if (timeoutMs !== undefined) {
         timer = setTimeout(
@@ -141,26 +144,26 @@ class Core implements Receiver {
     return { id, answer };
   }
 
-  message(message: unknown): void {
+  message(message: unknown, source?: Source): void {
     if (this.#over) return;
-    const problem = this.#take(message);
-    if (problem !== undefined) this.broken(problem, message);
+    const problem = this.#take(message, source);
+    if (problem !== undefined) this.broken(problem, source?.text ?? message);
   }
 
   broken(problem: string, read?: unknown): void {
-    const quoted = read === undefined ? "" : `: ${quote(read)}`;
+    const quoted = read === undefined ? "" : `: "${quote(read)}"`;
     this.#finish(new SessionError("broken", `the engine broke the protocol: ${problem}${quoted}`));
   }
 
-  ended(how: string, exitCode: number | null = null): void {
-    this.#finish(new SessionError("ended", how, exitCode));
+  ended(how: string, exit: Exit = null): void {
+    this.#finish(new SessionError("ended", how, exit));
   }
 
-  close(): Promise<number | null> {
+  close(): Promise<Exit> {
     return this.#finish(new SessionError("closed", "the session was closed"));
   }
 
-  #finish(why: SessionError): Promise<number | null> {
+  #finish(why: SessionError): Promise<Exit> {
     if (this.#over) return this.#gone;
     this.#over = why;
     for (const call of this.#calls.values()) call.reject(why);
@@ -173,12 +176,12 @@ class Core implements Receiver {
   }
 
   /** Acts on a message of the engine. If it breaks the protocol, says how. */
-  #take(message: unknown): string | undefined {
+  #take(message: unknown, source: Source | undefined): string | undefined {
     if (!check.isObject(message)) return "no object";
     const { jsonrpc, id, method, params }: Message = message;
     if (jsonrpc !== "2.0") return "no JSON-RPC 2.0";
     if (id !== undefined) return this.#takeAnswer(message);
-    if (method === "progress") return this.#takeProgress(params);
+    if (method === "progress") return this.#takeProgress(params, source);
     return typeof method === "string" ? undefined : "neither an answer nor a notification";
   }
 
@@ -199,25 +202,30 @@ class Core implements Receiver {
     return;
   }
 
-  #takeProgress(params: unknown): string | undefined {
+  #takeProgress(params: unknown, source: Source | undefined): string | undefined {
     const problem = check.progress(params);
     if (problem !== undefined) return `progress: params${problem}`;
-    const { search, ...progress } = params as ProgressParams;
-    const queue = this.#calls.get(search)?.progress;
+    const queue = this.#calls.get((params as ProgressParams).search)?.progress;
     if (!queue) return "progress of no open search";
-    queue.push(progress);
+    queue.push(source ?? { params, bytes: 0 });
     return;
   }
 }
 
+const INVISIBLE = /[\p{Cc}\p{Cf}\p{Cs}]/gu;
+
+/** The start of what was read, fit for a line of a log. */
 function quote(read: unknown): string {
   let text: string;
   try {
-    text = JSON.stringify(read);
+    text = typeof read === "string" ? read : JSON.stringify(read);
   } catch {
     text = "something that JSON cannot hold";
   }
-  return text.length > 200 ? `${text.slice(0, 200)}...` : text;
+  const start = text
+    .slice(0, 200)
+    .replace(INVISIBLE, (character) => `\\u{${character.codePointAt(0)?.toString(16)}}`);
+  return text.length > 200 ? `${start}...` : start;
 }
 
 /** Ends the engines of the sessions that the program has forgotten. */
@@ -264,10 +272,10 @@ export class Session {
 
   /**
    * Ends the session: calls that are still open fail, and the engine is told to quit. If it has not ended
-   * two seconds later, it is killed. Resolves when it is gone, with its exit code if it is a program that
-   * ended by itself. May be called again.
+   * two seconds later, it is killed. Resolves when it is gone, with how it ended: its exit code, the name of
+   * the signal that ended it, or `null` if it had to be killed or is no program. May be called again.
    */
-  close(): Promise<number | null> {
+  close(): Promise<Exit> {
     return this.#core.close();
   }
 
@@ -293,6 +301,7 @@ export class Search {
    * once. If they come faster than they are taken, the oldest are left out.
    */
   readonly progress: AsyncIterable<Progress>;
+  readonly #queue: ProgressQueue;
   readonly #session: Session;
   readonly #core: Core;
   readonly #id: number;
@@ -303,6 +312,7 @@ export class Search {
     const { id, answer } = core.request("search", params, { ...options, session, progress });
     this.result = answer;
     this.progress = progress;
+    this.#queue = progress;
     this.#session = session;
     this.#core = core;
     this.#id = id;
@@ -317,6 +327,29 @@ export class Search {
     const { discard, timeoutMs } = options;
     const params = { search: this.#id, ...(discard !== undefined && { discard }) };
     return this.#request("stop", params, timeoutMs);
+  }
+
+  /**
+   * Gives the search to a function, and lets go of it when the function has ended, however it ends: if the
+   * search still runs then, it is stopped with `discard`. Without that it would go on, and the next one would
+   * be `busy`. Gives what the function gives.
+   */
+  async use<T>(body: (search: Search) => T | Promise<T>): Promise<T> {
+    try {
+      return await body(this);
+    } finally {
+      this.#letGo();
+    }
+  }
+
+  /** The same for `await using`. */
+  async [Symbol.asyncDispose](): Promise<void> {
+    await this.#letGo();
+  }
+
+  /** The engine takes the next search only after it has stopped this one, so there is nothing to wait for. */
+  #letGo(): void {
+    if (!this.#queue.ended) this.stop({ discard: true });
   }
 
   /** Tells the engine that the expected move was played, with the new clocks if the limits have clocks. */

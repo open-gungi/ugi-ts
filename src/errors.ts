@@ -31,17 +31,26 @@ export class EngineError extends Error {
  */
 export type SessionErrorReason = "broken" | "ended" | "closed" | "timeout" | "tooLong";
 
+/**
+ * How an engine that is a program ended: its exit code, or the name of the signal that ended it, such as
+ * `"SIGSEGV"`. It is `null` if this library had to kill it, and for engines that are no programs.
+ */
+export type Exit = number | string | null;
+
 /** A call failed without an answer from the engine. */
 export class SessionError extends Error {
   override readonly name = "SessionError";
   readonly reason: SessionErrorReason;
-  /** With the reason `ended`: the exit code of the engine, if it is a program and was not killed. */
+  /** With the reason `ended`: the exit code of the engine, if it is a program and ended with one. */
   readonly exitCode: number | null;
+  /** With the reason `ended`: the signal that ended the engine, if it was not this library that sent it. */
+  readonly signal: string | null;
 
   /** @internal */
-  constructor(reason: SessionErrorReason, message: string, exitCode: number | null = null) {
+  constructor(reason: SessionErrorReason, message: string, exit: Exit = null) {
     super(message);
     this.reason = reason;
-    this.exitCode = exitCode;
+    this.exitCode = typeof exit === "number" ? exit : null;
+    this.signal = typeof exit === "string" ? exit : null;
   }
 }

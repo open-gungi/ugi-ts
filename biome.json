@@ -48,6 +48,7 @@
       "linter": {
         "rules": {
           "performance": { "useTopLevelRegex": "off" },
+          "security": { "noSecrets": "off" },
           "style": { "noProcessEnv": "off", "useNamingConvention": "off" },
           "suspicious": { "noMisplacedAssertion": "off" }
         }

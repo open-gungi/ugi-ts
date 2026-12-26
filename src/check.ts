@@ -48,6 +48,24 @@ export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const MOST_LEVELS = 100;
+
+/**
+ * What section 2 of the protocol asks of a whole message, also in fields that nobody knows: no half of a
+ * surrogate pair, and no more than 100 levels. Gives what is wrong with it, or `undefined`.
+ */
+export function flawOf(value: unknown, levels = MOST_LEVELS): string | undefined {
+  if (typeof value === "string") return value.isWellFormed() ? undefined : "half of a surrogate pair";
+  if (typeof value !== "object" || value === null) return;
+  if (levels === 0) return `more than ${MOST_LEVELS} levels`;
+  const parts = Array.isArray(value) ? value : [...Object.keys(value), ...Object.values(value)];
+  for (const part of parts) {
+    const flaw = flawOf(part, levels - 1);
+    if (flaw !== undefined) return flaw;
+  }
+  return;
+}
+
 function is(what: string, test: (value: unknown) => boolean): Check {
   return (value) => (test(value) ? undefined : ` is not ${what}`);
 }

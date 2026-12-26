@@ -45,12 +45,27 @@ UGI is one stream of messages in each direction. How they travel depends on wher
 
 An engine that is a program:
 - MUST write nothing but messages to standard output. Standard error is free for logs.
-- MUST accept `\r\n` as the end of a line, and skip empty lines.
+- MUST accept `\r\n` as the end of a line, and skip empty lines. A line of blanks is not empty, and no message either.
 - MUST end when standard input closes, as after `quit`.
 
 No message is longer than 1 MiB, in either direction, and both sides MUST accept messages up to that length.
 
-**When an engine breaks the rules.** A client that reads something that this text does not allow, such as a line that is no JSON, a longer message, or an `id` without an open request (`null` included), ends the session: all its open requests fail, and it closes the engine's input and then ends the program. The same goes for an engine that ends by itself. How long a client waits for an answer is its own choice.
+Some things are read by one program and not by another, or not by both alike. So a message, of the client or of the engine,
+- MUST NOT begin with a byte order mark,
+- MUST NOT have half of a surrogate pair in any text, also not as an escape such as `\ud800` alone,
+- MUST NOT have a number that is too large for a double, such as `1e999`,
+- MUST NOT have the same name twice in one object,
+- MUST NOT have more than 100 levels of objects and lists, of which the message itself is the first.
+
+**When an engine breaks the rules,** the client ends the session: all its open requests fail, and it closes the engine's input and then ends the program. It does so over
+- a line that is no JSON, or a longer message;
+- a message that `ugi.schema.json` does not allow, or an integer that is written otherwise than section 3 says, if the client's language can tell;
+- a byte order mark, half of a surrogate pair anywhere in a message, or a number too large for a double in a field that the schema knows;
+- an `id` without an open request, `null` included. An engine that cannot read a line says so with `"id": null` (section 9), and the client ends the session over that answer. Both are meant: one of the client's messages has been lost, and nobody can say which.
+
+It does not end the session over what only this text asks for, such as moves in their order or a sum of 1. If a name stands twice in an object, or a number too large in a field that the schema does not know, it MAY end the session or go on. It MUST read messages of up to 100 levels; it MAY end the session over deeper ones, but MUST NOT crash.
+
+If the engine ends by itself, all open requests fail too. How long a client waits for an answer is its own choice.
 
 ## 3. Messages
 

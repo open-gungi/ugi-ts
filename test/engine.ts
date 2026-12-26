@@ -2,6 +2,7 @@
 // Its first argument says how it behaves, or misbehaves; the others are for "arguments". It tells its process
 // id in the place of its version.
 import { spawn } from "node:child_process";
+import { closeSync } from "node:fs";
 import process from "node:process";
 import { createInterface } from "node:readline";
 
@@ -9,6 +10,7 @@ interface Request {
   readonly id?: number;
   readonly method: string;
   readonly params?: {
+    readonly discard?: boolean;
     readonly seed?: number;
     readonly limits?: { readonly infinite?: true };
     readonly search?: number;
@@ -30,6 +32,10 @@ function write(message: object, written?: () => void): void {
 
 function answer(id: number | undefined, result: object, written?: () => void): void {
   write({ jsonrpc: "2.0", id, result }, written);
+}
+
+function fail(id: number | undefined, code: number, kind: string): void {
+  write({ jsonrpc: "2.0", id, error: { code, message: kind, data: { kind } } });
 }
 
 function progress(search: number | undefined, nodes: number): void {
@@ -60,9 +66,21 @@ function initialize(id: number | undefined): void {
 }
 
 function search({ id, params }: Request): void {
-  if (behaviour === "dies") {
+  if (endless !== undefined) {
+    fail(id, 7, "busy");
+    return;
+  }
+  if (behaviour === "dies" || behaviour === "parent") {
     progress(id, 1);
     process.stdout.write("", () => process.exit(3));
+    return;
+  }
+  if (behaviour === "suicidal") {
+    process.kill(process.pid, "SIGKILL");
+    return;
+  }
+  if (behaviour === "mute") {
+    closeSync(1);
     return;
   }
   if (behaviour === "last-words") {
@@ -93,7 +111,8 @@ function leaveAnswer(message: object): void {
 function stop({ id, params }: Request): void {
   const stopped = endless !== undefined && endless === params?.search;
   if (stopped) {
-    answer(endless, RESULT);
+    if (params?.discard) fail(endless, 8, "cancelled");
+    else answer(endless, RESULT);
     endless = undefined;
   }
   answer(id, { stopped });
@@ -124,7 +143,7 @@ function isAll(requests: Request[]): boolean {
 
 function end(): void {
   if (behaviour === "late-reader") process.exit(isAll(late) ? 0 : 1);
-  if (!["stubborn", "nonsense", "deaf"].includes(behaviour)) process.exit(0);
+  if (!["stubborn", "nonsense", "deaf", "mute"].includes(behaviour)) process.exit(0);
 }
 
 // Whatever happens, no engine is left behind by the tests for long.
@@ -133,7 +152,7 @@ setTimeout(() => process.exit(9), 60_000);
 if (behaviour === "arguments") author = JSON.stringify(rest);
 if (behaviour === "parent") {
   // A program that holds the pipes of the engine open after its end.
-  const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], {
+  const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 5000)"], {
     stdio: "inherit",
     detached: true,
     windowsHide: true,

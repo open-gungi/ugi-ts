@@ -49,6 +49,23 @@ function timers(): number {
   return process.getActiveResourcesInfo().filter((resource) => resource === "Timeout").length;
 }
 
+const MIB = 1024 * 1024;
+
+const collect = ((): (() => void) => {
+  setFlagsFromString("--expose-gc");
+  return runInNewContext("gc") as () => void;
+})();
+
+function heapUsed(): number {
+  collect();
+  return process.memoryUsage().heapUsed;
+}
+
+/** So many lists in each other. */
+function nested(levels: number): unknown {
+  return JSON.parse("[".repeat(levels) + "]".repeat(levels));
+}
+
 const range = (from: number, to: number): number[] =>
   Array.from({ length: to - from + 1 }, (_, index) => from + index);
 
@@ -66,6 +83,31 @@ test("of a flood that nobody takes, the newest are kept, and no more than 1,000"
   const nodes = await takeAll(search.progress);
   assert.ok(nodes.length >= 64 && nodes.length <= 1000, `${nodes.length} are kept`);
   assert.deepEqual(nodes, range(5001 - nodes.length, 5000));
+});
+
+/** An engine that sends progress of 1 MiB for a search, nearly all of it in a field that nobody knows. */
+async function searchWithJunk(count: number): Promise<{ search: Search; finish: () => void }> {
+  const engine = new StreamEngine();
+  const session = await engine.ready();
+  const search = session.search(params);
+  const { id } = await engine.read();
+  for (let nodes = 1; nodes <= count; nodes++) {
+    const start = `{"jsonrpc":"2.0","method":"progress","params":{"search":${id},"stats":{"nodes":${nodes}}`;
+    const room = MIB - start.length - ',"x-junk":[]}}'.length;
+    const junk = "{},".repeat(room / 3).slice(0, -1);
+    engine.writeText(`${`${start},"x-junk":[${junk}]}}`.padEnd(MIB)}\n`);
+  }
+  return { search, finish: () => engine.write({ jsonrpc: "2.0", id, result: { move: "done" } }) };
+}
+
+test("no more than 16 MiB of progress wait, and it takes no more room than that", async () => {
+  const before = heapUsed();
+  const { search, finish } = await searchWithJunk(40);
+  finish();
+  await search.result;
+  const megabytes = (heapUsed() - before) / 1e6;
+  assert.ok(megabytes < 60, `${megabytes} MB wait`);
+  assert.deepEqual(await takeAll(search.progress), range(25, 40));
 });
 
 test("a program can leave the loop over progress and come back", async () => {
@@ -119,6 +161,44 @@ test("a search is not sent if its signal is aborted already", async () => {
   const session = await engine.ready();
   const search = session.search(params, { signal: AbortSignal.abort() });
   await assert.rejects(search.result, { name: "AbortError" });
+  await sleep(50);
+  assert.equal(engine.unread, 0);
+});
+
+/** Starts a search and reads its request. */
+async function startSearch(): Promise<{ engine: StreamEngine; search: Search; id: unknown }> {
+  const engine = new StreamEngine();
+  const session = await engine.ready();
+  const search = session.search(params);
+  const { id } = await engine.read();
+  return { engine, search, id };
+}
+
+test("a search is stopped with discard when its block is left", async () => {
+  const own = new Error("the program's own");
+  const ways: ((search: Search) => Promise<unknown>)[] = [
+    (search) => search.use(() => undefined),
+    (search) =>
+      assert.rejects(
+        search.use(() => Promise.reject(own)),
+        own,
+      ),
+    (search) => search[Symbol.asyncDispose](),
+  ];
+  for (const leave of ways) {
+    const { engine, search, id } = await startSearch();
+    await leave(search);
+    const { method, params } = await engine.read();
+    assert.deepEqual([method, params], ["stop", { search: id, discard: true }]);
+    engine.end();
+  }
+});
+
+test("a search that has ended is not stopped when its block is left", async () => {
+  const { engine, search, id } = await startSearch();
+  engine.write({ jsonrpc: "2.0", id, result: { move: "done" } });
+  assert.deepEqual(await search.use(({ result }) => result), { move: "done" });
+  await search[Symbol.asyncDispose]();
   await sleep(50);
   assert.equal(engine.unread, 0);
 });
@@ -185,6 +265,38 @@ test("params that the protocol does not allow are refused before they are sent",
   assert.equal(engine.unread, 0);
 });
 
+test("half of a surrogate pair is not sent, and neither are more than 100 levels", async () => {
+  const engine = new StreamEngine();
+  const session = await engine.ready();
+  const endless: { field?: unknown } = {};
+  endless.field = endless;
+  const refused = [
+    session.setOptions({ name: "\ud83d" }),
+    session.setOptions({ "\ude00": 1 }),
+    session.legalMoves({ format: "advanced", ruleset: "\ude00\ud83d" }, position),
+    session.search({ ...params, game: "a\ud800b" }).result,
+    session.search({ ...params, "x-a": nested(99) } as typeof params).result,
+    session.search({ ...params, "x-a": endless } as typeof params).result,
+  ];
+  for (const call of refused) await assert.rejects(call, TypeError);
+  await sleep(50);
+  assert.equal(engine.unread, 0);
+
+  const allowed = { ...params, game: "\ud83d\ude00", "x-a": nested(98) };
+  session.search(allowed);
+  assert.deepEqual((await engine.read()).params, allowed);
+});
+
+test("half of a surrogate pair in a frame ends the session, and so do more than 100 levels", async () => {
+  for (const value of ["\ud800", { "\udfff": 1 }, nested(99)]) {
+    const engine = new SocketEngine();
+    const session = await engine.ready();
+    const pong = session.ping();
+    engine.write({ jsonrpc: "2.0", method: "later", params: { "x-a": value } });
+    await assert.rejects(pong, failsAs("broken"));
+  }
+});
+
 test("a field that is undefined is left out", async () => {
   const engine = new StreamEngine();
   const session = await engine.ready();
@@ -209,6 +321,8 @@ test("the error of a broken session quotes the start of what was read", async ()
     ["thinking...\n", "thinking..."],
     [`${"a".repeat(2_000_000)}`, "aaaaaaaaaa"],
     ['{"jsonrpc":"2.0","id":"nobody","result":{}}\n', '"id":"nobody"'],
+    ['{"jsonrpc":"2.0",  "id":1.0}\n', '"{"jsonrpc":"2.0",  "id":1.0}"'],
+    ["ding\u0007\n", '"ding\\u{7}"'],
   ] as const) {
     const engine = new StreamEngine();
     const session = await engine.ready();
@@ -287,8 +401,6 @@ test("`await using` closes the session", async () => {
 });
 
 test("a session that the program has forgotten is closed", async () => {
-  setFlagsFromString("--expose-gc");
-  const collect = runInNewContext("gc") as () => void;
   const engine = new StreamEngine();
 
   // As long as somebody waits for an answer, the session is not forgotten.

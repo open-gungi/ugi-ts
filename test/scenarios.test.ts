@@ -55,6 +55,7 @@ interface Scenario {
   readonly id: string;
   readonly about: string;
   readonly rules: readonly number[];
+  readonly needs?: "integers";
   readonly steps: readonly Step[];
 }
 
@@ -210,6 +211,7 @@ class Play {
       return this.#ids.get(value.slice(1)) ?? assert.fail(value);
     }
     if (typeof value !== "object" || value === null) return value;
+    if ("$number" in value) return `$number ${value.$number}`; // For textOf().
     if (Array.isArray(value)) return value.map((entry) => this.#fill(entry));
     return Object.fromEntries(Object.entries(value).map(([name, field]) => [name, this.#fill(field)]));
   }
@@ -340,13 +342,16 @@ const transports = [
           "writeHex",
           "writeLong",
           "engineStopsReading",
-        ) || scenario.steps.some(({ why }) => why === "tooLong")
+        ) ||
+        JSON.stringify(scenario).includes("$number") ||
+        scenario.steps.some(({ why }) => why === "tooLong")
       ),
   },
 ];
 
 for (const { name, Engine, plays } of transports) {
-  for (const scenario of scenarios.filter(plays)) {
+  // JavaScript does not tell integers from other numbers.
+  for (const scenario of scenarios.filter(({ needs }) => needs !== "integers").filter(plays)) {
     test(`${scenario.id}, over ${name}: ${scenario.about}`, { timeout: 60_000 }, async () => {
       const play = new Play(new Engine());
       try {

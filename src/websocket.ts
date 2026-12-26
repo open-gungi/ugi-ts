@@ -1,7 +1,8 @@
 import {
   type Connection,
   encode,
-  isTooLong,
+  lengthInBytes,
+  MAX_BYTES,
   type Receiver,
   receiveText,
   waitForEnd,
@@ -45,9 +46,13 @@ class WebSocketConnection implements Connection {
       this.#waiting = [];
     });
     socket.addEventListener("message", ({ data }) => {
-      if (typeof data !== "string") receiver.broken("a frame that is no text");
-      else if (isTooLong(data)) receiver.broken("a message of more than 1 MiB", data);
-      else receiveText(data, receiver);
+      if (typeof data !== "string") {
+        receiver.broken("a frame that is no text");
+        return;
+      }
+      const bytes = lengthInBytes(data);
+      if (bytes > MAX_BYTES) receiver.broken(`a message of more than ${MAX_BYTES} bytes`, data);
+      else receiveText({ text: data, bytes }, receiver);
     });
     socket.addEventListener("close", ({ code }) => {
       receiver.ended(`the socket was closed with code ${code}`);

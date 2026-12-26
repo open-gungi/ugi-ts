@@ -50,7 +50,7 @@ export class LineReader {
       return;
     }
     this.#length = 0;
-    receiveText(text, this.#receiver);
+    receiveText({ text, bytes: line.length }, this.#receiver);
   }
 
   /** What has come of the line, without a `\r` at its end. */

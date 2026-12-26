@@ -1,6 +1,7 @@
 export {
   EngineError,
   type ErrorKind,
+  type Exit,
   SessionError,
   type SessionErrorReason,
 } from "./errors.js";

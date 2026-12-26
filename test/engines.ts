@@ -79,6 +79,11 @@ export const INFO = {
   options: [],
 };
 
+/** The text of a message. In it, "$number 1e999" stands for a number that is written so. */
+export function textOf(message: unknown): string {
+  return JSON.stringify(message).replaceAll(/"\$number ([^"]*)"/g, "$1");
+}
+
 /** Lines over a pair of byte streams. */
 export class StreamEngine extends ScriptedEngine {
   readonly readable: ReadableStream<Uint8Array>;
@@ -129,7 +134,7 @@ export class StreamEngine extends ScriptedEngine {
   }
 
   write(message: unknown): void {
-    this.writeText(`${JSON.stringify(message)}\n`);
+    this.writeText(`${textOf(message)}\n`);
   }
 
   stopReading(): void {
@@ -202,7 +207,7 @@ export class SocketEngine extends ScriptedEngine {
   }
 
   write(message: unknown): void {
-    this.writeText(JSON.stringify(message));
+    this.writeText(textOf(message));
   }
 
   writeText(text: string): void {
