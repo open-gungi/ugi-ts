@@ -20,6 +20,7 @@ export interface WorkerEvent {
 
 class WorkerConnection implements Connection {
   readonly #worker: WorkerLike;
+  #ended = false;
 
   constructor(worker: WorkerLike) {
     this.#worker = worker;
@@ -32,7 +33,10 @@ class WorkerConnection implements Connection {
     worker.addEventListener("error", ({ message }) =>
       receiver.ended(`the worker failed: ${message ?? "it does not say why"}`),
     );
-    worker.addEventListener("close", () => receiver.ended("the engine closed its port"));
+    worker.addEventListener("close", () => {
+      this.#ended = true;
+      receiver.ended("the engine closed its port");
+    });
     worker.start?.();
   }
 
@@ -41,19 +45,19 @@ class WorkerConnection implements Connection {
   }
 
   async close(): Promise<null> {
+    if (this.#ended) return null;
     this.#worker.close?.();
-    if (this.#worker.terminate) {
-      // A worker does not say when it has ended.
-      await new Promise((resolve) => setTimeout(resolve, GRACE_MS));
-      this.#worker.terminate();
-    }
+    // Neither a worker nor a port that is closed on this side says when the engine has ended.
+    await new Promise((resolve) => setTimeout(resolve, GRACE_MS));
+    this.#worker.terminate?.();
     return null;
   }
 }
 
 /**
  * Opens a session with an engine that is a web worker, or that has the other end of a message port. From
- * then on the worker belongs to the session: closing the session ends it, two seconds later.
+ * then on the worker belongs to the session. Closing the session takes two seconds, after which a worker is
+ * terminated: whether the engine has ended before cannot be seen.
  */
 export async function connectWorker(worker: WorkerLike, options?: ConnectOptions): Promise<Session> {
   return await openSession(new WorkerConnection(worker), options);

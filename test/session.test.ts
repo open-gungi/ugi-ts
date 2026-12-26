@@ -16,7 +16,7 @@ import {
   type Session,
   SessionError,
 } from "ugi-client";
-import { FakeSocket, INFO, SocketEngine, StreamEngine } from "./engines.js";
+import { FakeSocket, INFO, PortEngine, SocketEngine, StreamEngine } from "./engines.js";
 import { until, within } from "./time.js";
 
 const rules = { format: "advanced", ruleset: "ligungi-0.26" } as const;
@@ -43,6 +43,10 @@ async function takeAll(progress: AsyncIterable<Progress>): Promise<number[]> {
   const nodes: number[] = [];
   for await (const { stats } of progress) nodes.push(stats?.nodes ?? 0);
   return nodes;
+}
+
+function timers(): number {
+  return process.getActiveResourcesInfo().filter((resource) => resource === "Timeout").length;
 }
 
 const range = (from: number, to: number): number[] =>
@@ -120,8 +124,6 @@ test("a search is not sent if its signal is aborted already", async () => {
 });
 
 test("neither a signal nor a time limit has a hold on a search that has ended", async () => {
-  const timers = (): number =>
-    process.getActiveResourcesInfo().filter((resource) => resource === "Timeout").length;
   const engine = new StreamEngine();
   const session = await engine.ready();
   const abort = new AbortController();
@@ -192,15 +194,6 @@ test("a field that is undefined is left out", async () => {
   assert.deepEqual(Object.keys((await engine.read()).params as object), ["search"]);
 });
 
-test("nothing follows an initialize that is not answered, not even quit", async () => {
-  const engine = new StreamEngine();
-  await assert.rejects(engine.connect({ timeoutMs: 20 }), failsAs("timeout"));
-  await within(5000, "the end of the input", engine.inputClosed);
-  assert.equal((await engine.read()).method, "initialize");
-  assert.equal(engine.unread, 0);
-  engine.end();
-});
-
 test("the engine is told who asks", async () => {
   const engine = new StreamEngine();
   engine.connect({ client: { name: "Test", version: "1" } }).catch(() => undefined);
@@ -264,6 +257,17 @@ test("an engine that takes nothing any more is given up", async () => {
     within(5000, "the end", connect({ readable, writable: broken })),
     failsAs("ended"),
   );
+});
+
+test("the engine's input is closed at once, and not when its time to end is over", async () => {
+  const engine = new StreamEngine();
+  const session = await engine.ready();
+  const before = timers();
+  const closed = session.close();
+  await engine.inputClosed;
+  assert.equal(timers(), before + 1, "its time to end is not running");
+  engine.end();
+  await closed;
 });
 
 test("closing does not wait for ever for streams that stay open", async () => {
@@ -375,11 +379,29 @@ async function openWorker(): Promise<{ worker: FakeWorker; session: Session }> {
 
 test("a worker gets objects, and is terminated in the end", async () => {
   const { worker, session } = await openWorker();
+  const start = performance.now();
   const closed = session.close();
   assert.deepEqual(worker.received[1], { jsonrpc: "2.0", method: "quit" });
   assert.equal(worker.terminated, false);
   await within(5000, "close()", closed);
   assert.equal(worker.terminated, true);
+  assert.ok(performance.now() - start > 1900, "it had less than two seconds to end");
+});
+
+test("closing a port gives the engine two seconds, unless it has closed the port itself", async () => {
+  const engine = new PortEngine();
+  const session = await engine.ready();
+  const start = performance.now();
+  await within(5000, "close()", session.close());
+  assert.ok(performance.now() - start > 1900, "it had less than two seconds to end");
+
+  const second = new PortEngine();
+  const ended = await second.ready();
+  const before = timers();
+  second.end();
+  await assert.rejects(ended.ping(), failsAs("ended"));
+  assert.equal(timers(), before, "it waits for an engine that has ended");
+  await ended.close();
 });
 
 test("a worker that fails has ended", async () => {

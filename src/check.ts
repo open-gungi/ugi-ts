@@ -52,6 +52,7 @@ function is(what: string, test: (value: unknown) => boolean): Check {
   return (value) => (test(value) ? undefined : ` is not ${what}`);
 }
 
+/** `3.0` passes, although the protocol does not allow it: after `JSON.parse` it is the same as `3`. */
 function integer(min = Number.MIN_SAFE_INTEGER): Check {
   return is(
     `an integer from ${min} to ${Number.MAX_SAFE_INTEGER}`,
@@ -182,12 +183,17 @@ const stats = object<Stats>({
   timeMs: optional(count),
 });
 
-const defaults = new Map([
-  ["boolean", boolean],
-  ["integer", integer()],
-  ["number", number],
-  ["string", text],
-  ["choice", text],
+function withType<K extends keyof Option>(fields: Fields<Pick<Option, K>>): Check {
+  return object<Pick<Option, K>>(fields);
+}
+
+/** What an option has to have for its type, besides what every option has. Later types may be added. */
+const optionTypes = new Map([
+  ["boolean", withType({ default: boolean })],
+  ["integer", withType({ default: integer(), min: optional(integer()), max: optional(integer()) })],
+  ["number", withType({ default: number })],
+  ["string", withType({ default: text })],
+  ["choice", withType({ default: text, choices: list(text, 1) })],
 ]);
 const optionValue = is(
   "a boolean, a number or a string",
@@ -203,12 +209,7 @@ const option = all(
     max: optional(number),
     choices: optional(list(text, 1)),
   }),
-  (value) => {
-    const { type, default: byDefault, choices } = value as Option;
-    const problem = defaults.get(type)?.(byDefault);
-    if (problem !== undefined) return `.default${problem}`;
-    return type === "choice" && choices === undefined ? ".choices is missing" : undefined;
-  },
+  (value) => optionTypes.get((value as Option).type)?.(value),
 );
 
 /** The results, by the method of their request. */

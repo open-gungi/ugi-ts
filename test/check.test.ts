@@ -22,15 +22,9 @@ const cases = JSON.parse(readSpec("conformance/cases.json")) as {
 const client = { versions: ["0.1"], client: { name: "Test", version: "1" } };
 const rules = { format: "advanced", ruleset: "ligungi-0.26" };
 
-/**
- * The schema does not say two things that the text of the protocol does: the version has to be one that was
- * offered, and the limits of integers go for the default of an option too.
- */
+/** The schema cannot say that the version has to be one of those that were offered. */
 function fitsInitializeResult(value: unknown): boolean {
-  if (!schemaOfInitializeResult(value)) return false;
-  const { version, options } = value as InitializeResult;
-  if (version !== "0.1") return false;
-  return options.every((option) => option.type !== "integer" || Number.isSafeInteger(option.default));
+  return Boolean(schemaOfInitializeResult(value)) && (value as InitializeResult).version === "0.1";
 }
 const schemaOfInitializeResult = schemaOf("InitializeResult");
 
@@ -121,6 +115,8 @@ const NAMES = [
   "cp",
   "clock",
   "choices",
+  "min",
+  "max",
   "version",
   "ruleset",
   "plyLimit",

@@ -1,4 +1,4 @@
-// The tests P1 to P14 of spec/client/client.md, with an engine that is a real program.
+// The tests P1 to P15 of spec/client/client.md, with an engine that is a real program.
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -189,7 +189,13 @@ test("P13: an engine that has ended, unnoticed so far", LIMITS, async () => {
   await assert.rejects(session.ping(), failsAs("ended", 0));
 });
 
-test("P14: a session that the program has forgotten", LIMITS, async () => {
+test("P14: an engine that ends with its input, but not on `quit`", LIMITS, async () => {
+  const session = await startEngine("ignores-quit");
+  await session.ping();
+  assert.equal(await session.close(), 0);
+});
+
+test("P15: a session that the program has forgotten", LIMITS, async () => {
   setFlagsFromString("--expose-gc");
   const collect = runInNewContext("gc") as () => void;
   const pid = await start(process.execPath, [ENGINE, "good"]).then(pidOf);

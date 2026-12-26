@@ -93,8 +93,12 @@ function take(request: Request): void {
   if (method === "initialize") initialize(id);
   else if (method === "search") search(request);
   else if (method === "stop") stop(request);
-  else if (method === "quit") end();
+  else if (method === "quit") quit();
   else answer(id, {});
+}
+
+function quit(): void {
+  if (behaviour !== "ignores-quit") end();
 }
 
 function end(): void {

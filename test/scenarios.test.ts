@@ -112,10 +112,9 @@ class Play {
     }
   }
 
-  async close(): Promise<void> {
-    const closed = this.#session?.close();
+  close(): void {
+    this.#session?.close(); // Nobody waits for this, because with a port it takes two seconds.
     this.#engine.end();
-    await closed;
   }
 
   #failed(step: Step, cause: unknown): never {
@@ -272,8 +271,12 @@ class Play {
 
   async #fails(name: string, why: string | undefined): Promise<void> {
     await assert.rejects(this.#ending(name), (error) => {
-      assert.ok(error instanceof SessionError, String(error));
-      assert.equal(error.reason, why);
+      if (why === "invalid") {
+        assert.ok(error instanceof TypeError, String(error));
+      } else {
+        assert.ok(error instanceof SessionError, String(error));
+        assert.equal(error.reason, why);
+      }
       return true;
     });
   }
@@ -334,7 +337,7 @@ for (const { name, Engine, plays } of transports) {
       try {
         await play.run(scenario.steps);
       } finally {
-        await play.close();
+        play.close();
       }
     });
   }

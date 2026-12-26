@@ -70,7 +70,7 @@ try {
 | `session.info` | What the engine says about itself: its name, rules, limits, features and options. |
 | `session.ping()`, `session.setOptions(options)`, `session.legalMoves(rules, position)` | Ask, and give a promise of the answer. |
 | `session.search(params)` | Gives a `Search` at once. `search.result` is a promise, and `search.progress` can be looped over with `for await`. `search.stop()`, `search.stop({ discard: true })` and `search.ponderHit(clock)` go to the engine. |
-| `session.close()` | Tells the engine to quit, and kills it if it has not ended two seconds later. Gives its exit code. `await using` does the same. |
+| `session.close()` | Tells the engine to quit, and kills it if it has not ended two seconds later. Gives its exit code. With a worker or a port, whose end cannot be seen, it always takes the two seconds. `await using` does the same. |
 | `parseMove`, `formatMove`, `parseBoard`, `formatBoard` | Between the text of moves and boards, and values. |
 
 **Time limits.** Everything that asks takes `{ timeoutMs }`. `search` also takes `{ signal }`, an
@@ -85,7 +85,11 @@ search.
   keep to the protocol), `ended` (it ended by itself; see `exitCode`) and `closed`, the session is over, and
   every later call fails in the same way. After `timeout` and `tooLong` (requests end at 1 MiB) it goes on.
 
-Params that the protocol does not allow, such as `{ timeMs: 12.5 }`, fail with a `TypeError`, and are not sent.
+Params that the protocol does not allow, such as `{ timeMs: 12.5 }`, fail with a `TypeError`. They are not sent,
+and the session goes on.
+
+One breach of the protocol goes unnoticed: an engine that writes `3.0` for an integer. After `JSON.parse` that
+is the same as `3`.
 
 **Closing.** Node does not end while an engine runs, so do not forget to close the session. If the program
 loses the session object, its engine is ended when the object is collected as garbage.
