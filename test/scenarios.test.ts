@@ -108,6 +108,8 @@ class Play {
   async run(steps: readonly Step[]): Promise<void> {
     for (const step of steps) {
       if (step.setup) await this.run(setups[step.setup] ?? assert.fail(step.setup));
+      else if (step.call)
+        this.#call(step.call, step); // Without a pause before the next one.
       else await this.#do(step).catch((error) => this.#failed(step, error));
     }
   }
@@ -122,8 +124,7 @@ class Play {
   }
 
   async #do(step: Step): Promise<void> {
-    if (step.call) this.#call(step.call, step);
-    else if (step.read) await this.#read(step.read, step.as);
+    if (step.read) await this.#read(step.read, step.as);
     else if (step.result) await this.#result(step.result, step.is);
     else if (step.error) await this.#error(step.error, step.is);
     else if (step.fails) await this.#fails(step.fails, step.why);

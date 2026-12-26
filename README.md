@@ -70,7 +70,7 @@ try {
 | `session.info` | What the engine says about itself: its name, rules, limits, features and options. |
 | `session.ping()`, `session.setOptions(options)`, `session.legalMoves(rules, position)` | Ask, and give a promise of the answer. |
 | `session.search(params)` | Gives a `Search` at once. `search.result` is a promise, and `search.progress` can be looped over with `for await`. `search.stop()`, `search.stop({ discard: true })` and `search.ponderHit(clock)` go to the engine. |
-| `session.close()` | Tells the engine to quit, and kills it if it has not ended two seconds later. Gives its exit code. With a worker or a port, whose end cannot be seen, it always takes the two seconds. `await using` does the same. |
+| `session.close()` | Tells the engine to quit, and kills it if it has not ended two seconds later. Gives its exit code if it is a program, or `null` if it had to be killed. With a worker or a port, whose end cannot be seen, it always takes the two seconds. `await using` does the same. |
 | `parseMove`, `formatMove`, `parseBoard`, `formatBoard` | Between the text of moves and boards, and values. |
 
 **Time limits.** Everything that asks takes `{ timeoutMs }`. `search` also takes `{ signal }`, an
