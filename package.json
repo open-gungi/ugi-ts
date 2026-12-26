@@ -1,0 +1,42 @@
+{
+  "name": "ugi-client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Start, ask and stop Gungi engines that speak the Universal Gungi Interface (UGI)",
+  "license": "MIT",
+  "author": "chessai",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "dist",
+    "!**/*.tsbuildinfo",
+    "CHANGELOG.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node/index.d.ts",
+      "default": "./dist/node/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b src/node",
+    "test": "tsc -b && node --test \"build/*.test.js\"",
+    "typecheck": "tsc -b",
+    "generate": "node scripts/generate.mjs",
+    "lint": "biome ci --error-on-warnings .",
+    "format": "biome check --write ."
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "ajv": "8.20.0",
+    "json-schema-to-typescript": "17.0.2",
+    "typescript": "6.0.3"
+  }
+}

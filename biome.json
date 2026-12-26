@@ -1,0 +1,57 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.4.15/schema.json",
+  "root": true,
+  "files": {
+    "includes": [
+      "**",
+      "!node_modules",
+      "!dist",
+      "!build",
+      "!spec",
+      "!src/generated",
+      "!package-lock.json"
+    ]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "lineWidth": 105
+  },
+  "linter": {
+    "rules": {
+      "complexity": "error",
+      "correctness": "error",
+      "performance": "error",
+      "security": "error",
+      "style": "error",
+      "suspicious": "error"
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["**"],
+      "linter": {
+        "rules": {
+          "correctness": { "noNodejsModules": "off", "useQwikValidLexicalScope": "off" },
+          "performance": { "noAwaitInLoops": "off", "noBarrelFile": "off", "noNamespaceImport": "off" },
+          "style": {
+            "noMagicNumbers": "off",
+            "useBlockStatements": "off",
+            "useExportsLast": "off",
+            "useNamingConvention": { "level": "error", "options": { "strictCase": false } }
+          },
+          "suspicious": { "noConsole": "off" }
+        }
+      }
+    },
+    {
+      "includes": ["test/**"],
+      "linter": {
+        "rules": {
+          "performance": { "useTopLevelRegex": "off" },
+          "style": { "noProcessEnv": "off", "useNamingConvention": "off" },
+          "suspicious": { "noMisplacedAssertion": "off" }
+        }
+      }
+    }
+  ]
+}
